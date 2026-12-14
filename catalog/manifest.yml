@@ -1,0 +1,22 @@
+# Apps Catalog manifest. Copy to applications/<app-id>/manifest.yml in your fork of
+# https://github.com/busy-app/busy-apps-catalog, with <app-id> as in src/appmeta/manifest.json.
+sourcecode:
+  type: git
+  location:
+    origin: https://github.com/ddrager/tide-clock.git
+    commit_sha: REPLACE_WITH_FULL_40_CHARACTER_COMMIT_SHA
+category: info-feeds
+short_description: Next high and low tides from NOAA, written above and below a rolling sea.
+description: |
+  Tide Clock shows the next high and low tides for a NOAA tide station.
+
+  - **The sea**: a swell rolls across the whole screen, riding higher or lower with the real tide.
+  - **High above, low below**: the next high tide is written over the water and the next low tide under it, each with its time and height.
+  - **Countdowns**: turn the wheel or press OK to see how long until each.
+  - **Works offline**: the last predictions are kept on the device.
+
+  Set your NOAA station ID, feet or meters, and a 12- or 24-hour clock in the app settings. Predictions come from the NOAA CO-OPS API and cover the United States and its territories. Not for navigation.
+changelog: First release.
+screenshots:
+  - screenshots/front-1.png
+  - screenshots/front-2.png
