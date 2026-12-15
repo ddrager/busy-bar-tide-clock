@@ -19,13 +19,18 @@ const BACKOFF_MS = [60_000, 120_000, 300_000, 900_000];
 /** Never ask again sooner than this after an answer. */
 const SETTLE_MS = 600_000;
 
+/** A request with no answer after this long is given up on, so one lost request cannot stop all later ones. */
+const GIVE_UP_MS = 120_000;
+
 /** How often a changed station or unit is picked up. */
 const SETTINGS_MS = 60_000;
 
 type Trouble = "none" | "offline" | "station";
 
 function main(): void {
-  const screen = new Screen();
+  const screen: Screen = new Screen(() => {
+    if (!stopped) screen.show(view(Date.now()));
+  });
 
   let settings: Settings = DEFAULTS;
   let table: Table | null = null;
@@ -38,6 +43,9 @@ function main(): void {
   /** Settings were read once; nothing is fetched for a station the user did not choose. */
   let ready = false;
   let fetching = false;
+  let fetchStarted = 0;
+  /** Counts requests; an answer to any but the latest is ignored. */
+  let asks = 0;
   let fetchedAt = 0;
   let retryAt = 0;
   let failures = 0;
@@ -49,7 +57,7 @@ function main(): void {
 
   function apply(next: Settings): void {
     settings = next;
-    table = loadTable(next.station, next.metric);
+    table = loadTable(next);
     trouble = "none";
     fetchedAt = 0;
     retryAt = 0;
@@ -74,11 +82,13 @@ function main(): void {
 
   async function refresh(now: number): Promise<void> {
     fetching = true;
+    fetchStarted = now;
+    const ask = ++asks;
     const asked = settings;
     try {
-      const fresh = await fetchTides(asked.station, asked.metric, now);
-      // The answer to a question the settings no longer ask is dropped.
-      if (asked !== settings) return;
+      const fresh = await fetchTides(asked, now);
+      // The answer to a question the settings no longer ask, or to a request given up on, is dropped.
+      if (asked !== settings || ask !== asks) return;
 
       table = fresh;
       trouble = "none";
@@ -88,14 +98,23 @@ function main(): void {
       saveTable(fresh);
     } catch (err) {
       report("tides", err);
-      if (asked !== settings) return;
+      if (asked !== settings || ask !== asks) return;
 
       retryAt = now + BACKOFF_MS[Math.min(failures, BACKOFF_MS.length - 1)]!;
       failures += 1;
       trouble = err instanceof StationError ? "station" : "offline";
     } finally {
-      fetching = false;
+      if (ask === asks) fetching = false;
     }
+  }
+
+  /** A request that never settled counts as a failure. */
+  function giveUp(now: number): void {
+    asks += 1;
+    fetching = false;
+    retryAt = now + BACKOFF_MS[Math.min(failures, BACKOFF_MS.length - 1)]!;
+    failures += 1;
+    trouble = "offline";
   }
 
   function wanted(now: number): boolean {
@@ -110,7 +129,10 @@ function main(): void {
       const tides = tideView(table, settings, page, step, now);
       if (tides) return tides;
     }
-    if (trouble === "station") return noteView("No tide data", `Stn ${settings.station}`, step);
+    if (!settings.station && !settings.place) return noteView("Set station", "in settings", step);
+    if (trouble === "station") {
+      return noteView("No tide data", settings.place ? "at this place" : `Stn ${settings.station}`, step);
+    }
     if (trouble === "offline") return noteView("No signal", "Retrying", step);
     return noteView("Tide Clock", "Loading", step);
   }
@@ -123,6 +145,7 @@ function main(): void {
     if (!readingSettings && (!ready || now - settingsAt > SETTINGS_MS)) {
       void readSettings(now).catch((err) => report("settings", err));
     }
+    if (fetching && now - fetchStarted > GIVE_UP_MS) giveUp(now);
     if (ready && !fetching && now >= retryAt && wanted(now)) {
       void refresh(now).catch((err) => report("refresh", err));
     }

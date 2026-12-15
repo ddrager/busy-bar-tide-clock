@@ -84,7 +84,15 @@ function arrow(id: string, high: boolean, row: number): Element {
 }
 
 /** One tide on its row: the high tide on top, the low tide at the bottom. */
-function line(out: Element[], tide: Tide, bright: boolean, settings: Settings, page: number, now: number): void {
+function line(
+  out: Element[],
+  tide: Tide,
+  bright: boolean,
+  approx: boolean,
+  settings: Settings,
+  page: number,
+  now: number,
+): void {
   const row = tide.high ? 0 : 1;
   const tint = tide.high ? (bright ? AQUA : AQUA_DIM) : bright ? SAND : SAND_DIM;
   const plain = bright ? WHITE : DIM;
@@ -92,7 +100,8 @@ function line(out: Element[], tide: Tide, bright: boolean, settings: Settings, p
   out.push(arrow(`arrow${row}`, tide.high, row));
   if (page === 0) {
     out.push(
-      text(`left${row}`, clock(tide.t, settings.clock24), plain, TEXT_X, row),
+      // "~" marks a time from the Open-Meteo model, which can be most of an hour out.
+      text(`left${row}`, (approx ? "~" : "") + clock(tide.t, settings.clock24), plain, TEXT_X, row),
       textRight(`right${row}`, height(tide.h, settings.metric), tint, row),
     );
   } else {
@@ -119,10 +128,10 @@ export function tideView(
 
   // The next tide, and the first one after it that turns the other way.
   const next = tides[i]!;
-  line(out, next, true, settings, page, now);
+  line(out, next, true, table.approx, settings, page, now);
   for (let k = i + 1; k < tides.length; k++) {
     if (tides[k]!.high !== next.high) {
-      line(out, tides[k]!, false, settings, page, now);
+      line(out, tides[k]!, false, table.approx, settings, page, now);
       break;
     }
   }

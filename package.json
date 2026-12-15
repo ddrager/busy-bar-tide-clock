@@ -7,6 +7,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc",
+    "test": "node tools/selftest.mjs",
     "build": "busy-cli build",
     "app:install": "busy-cli app install",
     "app:uninstall": "busy-cli app uninstall",

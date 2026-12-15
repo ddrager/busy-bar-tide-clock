@@ -95,9 +95,9 @@ When in doubt, choose the cheaper option: a slower refresh, fewer requests, less
 - `src/views.ts` places every element at fixed coordinates rather than through `row`/`column`/`render()`: the high tide on a text row at the top, the low tide on one at the bottom, the sea between. `textWidth` is only used to set text flush right.
 - `src/sea.ts` draws the water: a 72×5 XPM band for the moving surface, rebuilt each tick and never cached, over a gradient rectangle that is sent once. Text sits above both with `z_index`.
 - `src/frame.ts` (`Screen`) owns every display request: it sends the difference from the last frame and keeps one request in flight. Do not call `device.DisplayDraw` elsewhere.
-- `src/tides.ts` talks to the NOAA CO-OPS API and caches the last table in `localStorage` (one write per successful fetch). Keep the request window small: the whole reply is parsed in a 128 KiB heap.
-- Settings are read over the HTTP API in `src/settings.ts` and polled once a minute. Its `DEFAULTS` must mirror `src/appmeta/settings.json`.
-- `tools/` and `catalog/` are not part of the package: a Node helper for screenshots and the Apps Catalog manifest.
+- `src/tides.ts` asks NOAA CO-OPS for a station's predictions, then Open-Meteo Marine for a place when NOAA has nothing (`Table.approx`, shown as `~`). It finds the turns of the tide in Open-Meteo's hourly series itself, and caches the last table in `localStorage` (one write per successful fetch). Keep the request windows small: a whole reply is parsed in a 128 KiB heap.
+- Settings are read over the HTTP API in `src/settings.ts` and polled once a minute. Its `DEFAULTS` and `VERSION` must mirror `src/appmeta/settings.json`.
+- `tools/` and `catalog/` are not part of the package: Node helpers (`selftest.mjs` behind `npm test`, `monitor.mjs`, `screenshot.mjs`) and the Apps Catalog manifest. Run `npm test` after any change to `src/`.
 
 ## Code rules
 

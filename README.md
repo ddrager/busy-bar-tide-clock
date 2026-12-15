@@ -11,13 +11,27 @@ The next high and low tides on your BUSY Bar, written above and below a sea that
 - **Countdowns**: turn the wheel or press OK to see how long until each.
 - **Works offline**: the last predictions are kept on the device, so the app still shows tides when it starts without Wi-Fi.
 
-Predictions come from the [NOAA CO-OPS Data API](https://api.tidesandcurrents.noaa.gov/api/prod/), so the app covers NOAA tide stations: the United States and its territories. Heights are above mean lower low water (MLLW). Times are shown in the BUSY Bar's time zone. Not for navigation.
+Heights are shown in feet or meters and times in the BUSY Bar's time zone. Not for navigation.
+
+## Where the tides come from
+
+| Source | Covers | Quality |
+| --- | --- | --- |
+| [NOAA CO-OPS](https://api.tidesandcurrents.noaa.gov/api/prod/) | Tide stations in the United States and its territories | Official station predictions. Heights are above mean lower low water (MLLW). |
+| [Open-Meteo Marine](https://open-meteo.com/en/docs/marine-weather-api) | Any place on an open coast, worldwide | Approximate. Times are marked `~` and can be most of an hour out; heights are above mean sea level, so low tides are negative. Sheltered waters such as Puget Sound have no data. |
+
+NOAA is asked first, when a station ID is set. Open-Meteo is the backup: it is asked when no station is set, or when NOAA has no answer, and only once you have picked a backup location. Outside the US, clear the station ID and pick a location.
+
+Open-Meteo's tides come from the MeteoFrance SMOC model (Copernicus Marine) on an 8 km grid. Its free API is for non-commercial use; its site has the terms.
+
+The app sends the station ID to NOAA and, when the backup is used, the coordinates of the backup location to Open-Meteo. It collects and sends nothing else.
 
 ## Settings
 
 | Setting | Description |
 | --- | --- |
-| NOAA station ID | The tide station, e.g. `9447130` for Seattle. Find yours on the [NOAA station map](https://tidesandcurrents.noaa.gov/map/index.html?type=TidePredictions); the ID is the number in the station's name and URL. |
+| NOAA station ID | The tide station, e.g. `9447130` for Seattle. Find yours on the [NOAA station map](https://tidesandcurrents.noaa.gov/map/index.html?type=TidePredictions); the ID is the number in the station's name and URL. Leave empty outside the US. |
+| Backup location | A place for Open-Meteo's approximate tides. Pick a point on the open coast. "Auto" means no backup. |
 | Height units | Feet or meters. |
 | Time format | 12-hour (`5:00p`) or 24-hour (`17:00`). |
 
@@ -29,6 +43,10 @@ Change them on the BUSY Bar or in its web interface; the app picks a change up w
 | --- | --- |
 | Wheel, OK | switch between times with heights, and countdowns |
 | Back | quit |
+
+## Tests
+
+`npm test` builds the app and runs it in Node against a fake BUSY Bar and fake tide services: both sources, the backup, bad stations, and starting offline with and without cached tides. `node tools/monitor.mjs` watches the app on a real BUSY Bar for stalls.
 
 ## Screenshots
 

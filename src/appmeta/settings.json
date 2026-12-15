@@ -1,22 +1,37 @@
 {
   "format_version": 1,
-  "version": 1,
+  "version": 2,
   "fields": {
     "station": {
       "label": "NOAA station ID",
-      "description": "7-digit tide station ID from tidesandcurrents.noaa.gov, e.g. 9447130 for Seattle.",
+      "description": "7-digit tide station ID from tidesandcurrents.noaa.gov, e.g. 9447130 for Seattle. Leave empty outside the US.",
       "type": "string",
       "default": "9447130",
-      "min_length": 1,
+      "min_length": 0,
       "max_length": 10
+    },
+    "location": {
+      "label": "Backup location",
+      "description": "Outside the US, or when NOAA has no data: pick a place for approximate tides from Open-Meteo. Auto is not supported.",
+      "type": "geolocation",
+      "default": {
+        "mode": "auto",
+        "name": "Auto"
+      }
     },
     "units": {
       "label": "Height units",
       "type": "enum",
       "default": "feet",
       "options": [
-        { "value": "feet", "label": "Feet" },
-        { "value": "meters", "label": "Meters" }
+        {
+          "value": "feet",
+          "label": "Feet"
+        },
+        {
+          "value": "meters",
+          "label": "Meters"
+        }
       ]
     },
     "clock": {
@@ -24,8 +39,14 @@
       "type": "enum",
       "default": "12h",
       "options": [
-        { "value": "12h", "label": "12-hour" },
-        { "value": "24h", "label": "24-hour" }
+        {
+          "value": "12h",
+          "label": "12-hour"
+        },
+        {
+          "value": "24h",
+          "label": "24-hour"
+        }
       ]
     }
   }
