@@ -20,22 +20,38 @@ Heights are shown in feet or meters and times in the BUSY Bar's time zone. Not f
 | [NOAA CO-OPS](https://api.tidesandcurrents.noaa.gov/api/prod/) | Tide stations in the United States and its territories | Official station predictions. Heights are above mean lower low water (MLLW). |
 | [Open-Meteo Marine](https://open-meteo.com/en/docs/marine-weather-api) | Any place on an open coast, worldwide | Approximate. Times are marked `~` and can be most of an hour out; heights are above mean sea level, so low tides are negative. Sheltered waters such as Puget Sound have no data. |
 
-NOAA is asked first, when a station ID is set. Open-Meteo is the backup: it is asked when no station is set, or when NOAA has no answer, and only once you have picked a backup location. Outside the US, clear the station ID and pick a location.
+### Which one is used
+
+With nothing set up, the app finds the BUSY Bar's rough location, then picks the source:
+
+1. If a NOAA station is within 80 km (50 miles), its predictions are used.
+2. Otherwise Open-Meteo is asked for that place.
+3. If NOAA has no answer for the station, Open-Meteo is the backup.
+
+When the source is chosen for the first time, the screen names it for a few seconds, for example "Anacortes" over "NOAA 9448794".
+
+The location comes from the BUSY apps backend, which places the device by its internet address: the same lookup as the "Auto" location in BUSY's Weather app. It is city-level, so it can pick the wrong stretch of coast; pick a place or enter a station ID in the settings to override it. If the lookup is not available, the app asks for a location instead. The place is remembered on the device and looked up again at most once a day.
 
 Open-Meteo's tides come from the MeteoFrance SMOC model (Copernicus Marine) on an 8 km grid. Its free API is for non-commercial use; its site has the terms.
 
-The app sends the station ID to NOAA and, when the backup is used, the coordinates of the backup location to Open-Meteo. It collects and sends nothing else.
+### What the app sends
+
+- To the BUSY apps backend, when the location is "Auto" and no station ID is set: one request signed with the device key, which reveals the device's internet address, as any request does.
+- To NOAA: the station ID.
+- To Open-Meteo, when it is used: the coordinates of the place.
+
+It collects and sends nothing else.
 
 ## Settings
 
 | Setting | Description |
 | --- | --- |
-| NOAA station ID | The tide station, e.g. `9447130` for Seattle. Find yours on the [NOAA station map](https://tidesandcurrents.noaa.gov/map/index.html?type=TidePredictions); the ID is the number in the station's name and URL. Leave empty outside the US. |
-| Backup location | A place for Open-Meteo's approximate tides. Pick a point on the open coast. "Auto" means no backup. |
+| Location | "Auto" finds the BUSY Bar by its internet address. Pick a place to show tides somewhere else, or to correct a wrong guess. |
+| NOAA station ID (optional) | To use one particular US station, e.g. `9447130` for Seattle. Find yours on the [NOAA station map](https://tidesandcurrents.noaa.gov/map/index.html?type=TidePredictions); the ID is the number in the station's name and URL. Leave empty to use the nearest. |
 | Height units | Feet or meters. |
 | Time format | 12-hour (`5:00p`) or 24-hour (`17:00`). |
 
-Change them on the BUSY Bar or in its web interface; the app picks a change up within a minute.
+Change them in the BUSY Bar's web interface; the app picks a change up within a minute.
 
 ## Controls
 
@@ -46,7 +62,7 @@ Change them on the BUSY Bar or in its web interface; the app picks a change up w
 
 ## Tests
 
-`npm test` builds the app and runs it in Node against a fake BUSY Bar and fake tide services: both sources, the backup, bad stations, and starting offline with and without cached tides. `node tools/monitor.mjs` watches the app on a real BUSY Bar for stalls.
+`npm test` builds the app and runs it in Node against a fake BUSY Bar and fake services: the first run on Auto, both tide sources, the backup, a refused location lookup, bad stations, and starting offline with and without cached tides. `node tools/build-stations.mjs` rebuilds the table of NOAA stations the app searches. `node tools/monitor.mjs` watches the app on a real BUSY Bar for stalls.
 
 ## Screenshots
 

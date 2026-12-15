@@ -18,7 +18,7 @@ Follows https://docs.busy.app/bar/dev/js-apps/publish-in-catalog and the catalog
 
 1. Fork https://github.com/busy-app/busy-apps-catalog.
 2. Add `applications/io.github.ddrager.tide-clock/manifest.yml` from `catalog/manifest.yml`, with `commit_sha` filled in. The pull request must change nothing else.
-3. Open a pull request titled "Add Tide Clock". Tick the authorship box, and state that AI was used: Claude wrote the app code, which fetches tide predictions from NOAA and Open-Meteo and draws them.
+3. Open a pull request titled "Add Tide Clock". Tick the authorship box, and state that AI was used: Claude wrote the app code, which finds the device's rough location through the BUSY apps backend, fetches tide predictions from NOAA or Open-Meteo, and draws them.
 4. Automated checks run on every commit; a moderator usually reviews within 1–2 business days. Answer change requests within 14 days.
 
 ## Updates
