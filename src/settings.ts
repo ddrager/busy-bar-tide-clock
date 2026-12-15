@@ -8,18 +8,18 @@ export type Place = { lat: number; lon: number };
 export type Settings = {
   /** NOAA CO-OPS station ID, or "" for none. */
   station: string;
-  /** Where Open-Meteo is asked when NOAA has nothing; null until a place is picked. */
+  /** A picked place, or null for "Auto": the app then finds out where the BUSY Bar is. */
   place: Place | null;
   metric: boolean;
   clock24: boolean;
 };
 
 /** Must match "version" in appmeta/settings.json. */
-const VERSION = 2;
+const VERSION = 3;
 
 /** Must mirror the "default" of every field in appmeta/settings.json. */
 export const DEFAULTS: Settings = {
-  station: "9447130",
+  station: "",
   place: null,
   metric: false,
   clock24: false,
@@ -31,7 +31,7 @@ const STATION = /^[A-Za-z0-9]{1,10}$/;
 /** The geolocation field as the firmware stores it. */
 type GeoValue = { mode?: string; lat?: unknown; lon?: unknown };
 
-/** A picked place, or null: "auto" has no coordinates the app could use. */
+/** A picked place, or null for "Auto", which carries no coordinates of its own. */
 function readPlace(value: unknown): Place | null {
   const geo = value as GeoValue | null | undefined;
   if (!geo || geo.mode !== "fixed") return null;
@@ -47,7 +47,7 @@ function fromValues(values: Record<string, unknown>): Settings {
   const raw = values["station"];
   const station = typeof raw === "string" ? raw.trim() : DEFAULTS.station;
   return {
-    // An emptied or mistyped field means no station, not Seattle.
+    // An empty or mistyped field means no particular station.
     station: STATION.test(station) ? station : "",
     place: readPlace(values["location"]),
     metric: values["units"] === "meters",

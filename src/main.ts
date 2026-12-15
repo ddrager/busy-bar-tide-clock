@@ -2,8 +2,19 @@ import manifest from "./appmeta/manifest.json";
 import { Screen, type Element } from "./frame.ts";
 import { SEA_STEPS } from "./sea.ts";
 import { DEFAULTS, loadSettings, sameSettings, type Settings } from "./settings.ts";
-import { fetchTides, loadTable, nextIndex, saveTable, StationError, type Table } from "./tides.ts";
+import { nearestStation } from "./stations.ts";
+import {
+  fetchTides,
+  loadTable,
+  nextIndex,
+  queryKey,
+  saveTable,
+  StationError,
+  type Query,
+  type Table,
+} from "./tides.ts";
 import { noteView, PAGES, tideView } from "./views.ts";
+import { loadSpot, lookupSpot, saveSpot, type Spot } from "./where.ts";
 
 const APP = manifest.id;
 
@@ -25,7 +36,24 @@ const GIVE_UP_MS = 120_000;
 /** How often a changed station or unit is picked up. */
 const SETTINGS_MS = 60_000;
 
+/** A looked-up place is trusted this long before the BUSY Bar is asked again where it is. */
+const SPOT_MS = 24 * 3600 * 1000;
+
+/** Wait before asking where the BUSY Bar is again, after a lookup that failed. */
+const SPOT_RETRY_MS = 300_000;
+
+/** A NOAA station this near to the place is used; farther out, the Open-Meteo model is the better guide. */
+const NEAR_KM = 80;
+
+/** How long the source that was just chosen is named on screen. */
+const NOTICE_MS = 6000;
+
+/** Remembers the source that was last announced, so it is named once and not on every launch. */
+const SOURCE_KEY = "source";
+
 type Trouble = "none" | "offline" | "station";
+
+type Notice = { top: string; bottom: string; until: number };
 
 function main(): void {
   const screen: Screen = new Screen(() => {
@@ -33,35 +61,99 @@ function main(): void {
   });
 
   let settings: Settings = DEFAULTS;
+  /** Where the BUSY Bar was last found to be; only used while the location setting is "Auto". */
+  let spot: Spot | null = loadSpot();
+  /** What tides to ask for, worked out from the settings and the spot. */
+  let target: Query | null = null;
   let table: Table | null = null;
   let trouble: Trouble = "none";
+  let notice: Notice | null = null;
 
   let page = 0;
   let step = 0;
   let stopped = false;
 
-  /** Settings were read once; nothing is fetched for a station the user did not choose. */
+  /** Settings were read once; nothing is fetched before the user's choices are known. */
   let ready = false;
+  let readingSettings = false;
+  let settingsAt = 0;
+
   let fetching = false;
   let fetchStarted = 0;
-  /** Counts requests; an answer to any but the latest is ignored. */
+  /** Counts tide requests; an answer to any but the latest is ignored. */
   let asks = 0;
   let fetchedAt = 0;
   let retryAt = 0;
   let failures = 0;
-  let readingSettings = false;
-  let settingsAt = 0;
+
+  /** Counts calls of aim(); only the latest may set the target. */
+  let aims = 0;
+  /** The nearest station is being searched for. */
+  let aiming = false;
+
+  let locating = false;
+  let locateStarted = 0;
+  /** Counts lookups, as `asks` does for tides. */
+  let lookups = 0;
+  /** A lookup was tried since launch, whatever came of it. */
+  let lookedUp = false;
+  let locateRetryAt = 0;
 
   const report = (what: string, err: unknown) =>
     console.error(`${APP}: ${what}: ${err instanceof Error ? err.message : String(err)}`);
 
-  function apply(next: Settings): void {
-    settings = next;
+  /** The place is looked up only when the user gave neither a station nor a place. */
+  const auto = () => !settings.station && !settings.place;
+
+  /** Names a source the app chose by itself, the first time it is chosen. */
+  function announce(next: Query, now: number): void {
+    if (settings.station || !next.place) return;
+
+    const key = queryKey(next);
+    try {
+      if (localStorage.getItem(SOURCE_KEY) === key) return;
+      localStorage.setItem(SOURCE_KEY, key);
+    } catch {
+      // Without the store the source is named on every launch, which is no harm.
+    }
+
+    notice = {
+      top: (settings.place ? "" : spot?.name.slice(0, 16)) || "Your location",
+      bottom: next.station ? `NOAA ${next.station}` : "Open-Meteo",
+      until: now + NOTICE_MS,
+    };
+  }
+
+  /**
+   * Works out what to ask for. A change of target drops the table and starts over. Finding the
+   * nearest station takes a moment, so a later call overtakes one still at work.
+   */
+  async function aim(now: number): Promise<void> {
+    const run = ++aims;
+    const place = settings.place ?? (auto() && spot ? { lat: spot.lat, lon: spot.lon } : null);
+
+    let station = settings.station;
+    if (!station && place) {
+      aiming = true;
+      try {
+        const near = await nearestStation(place.lat, place.lon, NEAR_KM);
+        if (run !== aims) return;
+        if (near) station = near.id;
+      } finally {
+        if (run === aims) aiming = false;
+      }
+    }
+
+    const next: Query = { station, place, metric: settings.metric };
+    if (target && queryKey(next) === queryKey(target)) return;
+
+    target = next;
     table = loadTable(next);
     trouble = "none";
     fetchedAt = 0;
     retryAt = 0;
     failures = 0;
+    announce(next, now);
   }
 
   async function readSettings(now: number): Promise<void> {
@@ -70,25 +162,48 @@ function main(): void {
     try {
       const next = await loadSettings();
       if (!ready) {
-        apply(next ?? DEFAULTS);
+        settings = next ?? DEFAULTS;
         ready = true;
+        await aim(now);
       } else if (next && !sameSettings(next, settings)) {
-        apply(next);
+        settings = next;
+        await aim(now);
       }
     } finally {
       readingSettings = false;
     }
   }
 
-  async function refresh(now: number): Promise<void> {
+  async function locate(now: number): Promise<void> {
+    locating = true;
+    locateStarted = now;
+    const lookup = ++lookups;
+    try {
+      const found = await lookupSpot(now);
+      if (lookup !== lookups) return;
+
+      spot = found;
+      saveSpot(found);
+      await aim(now);
+    } catch (err) {
+      report("location", err);
+      if (lookup === lookups) locateRetryAt = now + SPOT_RETRY_MS;
+    } finally {
+      if (lookup === lookups) {
+        locating = false;
+        lookedUp = true;
+      }
+    }
+  }
+
+  async function refresh(now: number, asked: Query): Promise<void> {
     fetching = true;
     fetchStarted = now;
     const ask = ++asks;
-    const asked = settings;
     try {
       const fresh = await fetchTides(asked, now);
-      // The answer to a question the settings no longer ask, or to a request given up on, is dropped.
-      if (asked !== settings || ask !== asks) return;
+      // The answer to a question that is no longer asked, or to a request given up on, is dropped.
+      if (asked !== target || ask !== asks) return;
 
       table = fresh;
       trouble = "none";
@@ -98,7 +213,7 @@ function main(): void {
       saveTable(fresh);
     } catch (err) {
       report("tides", err);
-      if (asked !== settings || ask !== asks) return;
+      if (asked !== target || ask !== asks) return;
 
       retryAt = now + BACKOFF_MS[Math.min(failures, BACKOFF_MS.length - 1)]!;
       failures += 1;
@@ -108,7 +223,7 @@ function main(): void {
     }
   }
 
-  /** A request that never settled counts as a failure. */
+  /** A tide request that never settled counts as a failure. */
   function giveUp(now: number): void {
     asks += 1;
     fetching = false;
@@ -125,13 +240,22 @@ function main(): void {
   }
 
   function view(now: number): Element[] {
+    if (notice) {
+      if (now < notice.until) return noteView(notice.top, notice.bottom, step);
+      notice = null;
+    }
     if (table) {
       const tides = tideView(table, settings, page, step, now);
       if (tides) return tides;
     }
-    if (!settings.station && !settings.place) return noteView("Set station", "in settings", step);
+    if (!ready) return noteView("Tide Clock", "Loading", step);
+    if (!target || (!target.station && !target.place)) {
+      // Nothing to ask for yet: still finding the place, or it could not be found.
+      const waiting = aiming || (auto() && !lookedUp && !spot);
+      return waiting ? noteView("Tide Clock", "Locating", step) : noteView("Pick a location", "in settings", step);
+    }
     if (trouble === "station") {
-      return noteView("No tide data", settings.place ? "at this place" : `Stn ${settings.station}`, step);
+      return noteView("No tide data", target.station ? `Stn ${target.station}` : "at this place", step);
     }
     if (trouble === "offline") return noteView("No signal", "Retrying", step);
     return noteView("Tide Clock", "Loading", step);
@@ -145,9 +269,20 @@ function main(): void {
     if (!readingSettings && (!ready || now - settingsAt > SETTINGS_MS)) {
       void readSettings(now).catch((err) => report("settings", err));
     }
+
+    if (locating && now - locateStarted > GIVE_UP_MS) {
+      lookups += 1;
+      locating = false;
+      lookedUp = true;
+      locateRetryAt = now + SPOT_RETRY_MS;
+    }
+    if (ready && auto() && !locating && now >= locateRetryAt && (!spot || now - spot.at > SPOT_MS)) {
+      void locate(now).catch((err) => report("locate", err));
+    }
+
     if (fetching && now - fetchStarted > GIVE_UP_MS) giveUp(now);
-    if (ready && !fetching && now >= retryAt && wanted(now)) {
-      void refresh(now).catch((err) => report("refresh", err));
+    if (target && (target.station || target.place) && !fetching && now >= retryAt && wanted(now)) {
+      void refresh(now, target).catch((err) => report("refresh", err));
     }
 
     screen.show(view(now));

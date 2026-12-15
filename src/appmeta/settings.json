@@ -1,23 +1,23 @@
 {
   "format_version": 1,
-  "version": 2,
+  "version": 3,
   "fields": {
-    "station": {
-      "label": "NOAA station ID",
-      "description": "7-digit tide station ID from tidesandcurrents.noaa.gov, e.g. 9447130 for Seattle. Leave empty outside the US.",
-      "type": "string",
-      "default": "9447130",
-      "min_length": 0,
-      "max_length": 10
-    },
     "location": {
-      "label": "Backup location",
-      "description": "Outside the US, or when NOAA has no data: pick a place for approximate tides from Open-Meteo. Auto is not supported.",
+      "label": "Location",
+      "description": "Auto finds the BUSY Bar by its internet address. Pick a place to show tides somewhere else.",
       "type": "geolocation",
       "default": {
         "mode": "auto",
         "name": "Auto"
       }
+    },
+    "station": {
+      "label": "NOAA station ID (optional)",
+      "description": "To use one particular US tide station, enter its 7-character ID from tidesandcurrents.noaa.gov. Leave empty to use the nearest.",
+      "type": "string",
+      "default": "",
+      "min_length": 0,
+      "max_length": 10
     },
     "units": {
       "label": "Height units",

@@ -3,7 +3,8 @@
 //   npm test
 //
 // Each scenario runs in its own process: the app is one long-lived script. The fake clock starts
-// at a fixed instant, the services answer from canned data, and the test reads what the app drew.
+// at a fixed instant, the services (NOAA, Open-Meteo, BUSY's location lookup) answer from canned
+// data, and the test reads what the app drew.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -14,55 +15,96 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const T0 = Date.UTC(2026, 11, 14, 21, 45);
 const HOUR = 3600_000;
 
+const AUTO = { mode: "auto", name: "Auto" };
+const at = (name, lat, lon) => ({ mode: "fixed", name, lat, lon });
+
 const SCENARIOS = {
-  "NOAA station": {
-    values: { station: "9447130", units: "feet", clock: "12h" },
+  "first run: Auto finds the nearest NOAA station": {
+    values: { station: "", location: AUTO, units: "feet", clock: "12h" },
+    busy: { name: "Anacortes", latitude: 48.5, longitude: -122.6 },
     noaa: "ok",
-    expect: (r) => r.has("3:16p") && r.has("6.8ft") && !r.text.includes("~") && r.asked("noaa") === 1 && r.asked("meteo") === 0 && r.cached,
+    expect: (r) => r.has("Anacortes") && r.has("NOAA 9448794") && r.station === "9448794" && r.asked("busy") === 1,
+    later: (r) => r.has("3:16p") && r.has("6.8ft") && !r.text.includes("~") && r.asked("meteo") === 0 && r.cached,
   },
-  "NOAA has no data, Open-Meteo backup": {
-    values: { station: "9447130", location: { mode: "fixed", name: "X", lat: 48.38, lon: -4.49 }, units: "meters", clock: "24h" },
+  "first run: Auto far from any NOAA station uses Open-Meteo": {
+    values: { station: "", location: AUTO, units: "meters", clock: "24h" },
+    busy: { name: "Brest", latitude: 48.38, longitude: -4.49 },
+    meteo: "ok",
+    expect: (r) => r.has("Brest") && r.has("Open-Meteo") && r.asked("noaa") === 0,
+    later: (r) => r.text.some((t) => /^~\d\d:\d\d$/.test(t)) && r.text.some((t) => /^-?\d\.\dm$/.test(t)),
+  },
+  "first run: lookup refused asks for a location": {
+    values: { station: "", location: AUTO },
+    expect: (r) => r.has("Pick a location") && r.has("in settings") && r.asked("busy") === 1 && r.asked("noaa") + r.asked("meteo") === 0,
+  },
+  "settings unreadable: defaults to Auto": {
+    values: null,
+    busy: { name: "Anacortes", latitude: 48.5, longitude: -122.6 },
+    noaa: "ok",
+    expect: (r) => r.has("NOAA 9448794"),
+    later: (r) => r.has("3:16p"),
+  },
+  "picked place near a station: NOAA, no lookup": {
+    values: { station: "", location: at("Seattle", 47.6026, -122.3393), units: "feet", clock: "12h" },
+    noaa: "ok",
+    expect: (r) => r.has("Your location") && r.has("NOAA 9447130") && r.station === "9447130" && r.asked("busy") === 0,
+    later: (r) => r.has("3:16p"),
+  },
+  "picked place abroad: Open-Meteo": {
+    values: { station: "", location: at("Sydney", -33.85, 151.23), units: "feet", clock: "12h" },
+    meteo: "ok",
+    expect: (r) => r.has("Open-Meteo") && r.asked("noaa") === 0 && r.asked("busy") === 0,
+    later: (r) => r.text.some((t) => t.startsWith("~")),
+  },
+  "station ID set: that station, no lookup, no notice": {
+    values: { station: "9447130", location: AUTO, units: "feet", clock: "12h" },
+    noaa: "ok",
+    expect: (r) => r.has("3:16p") && r.has("6.8ft") && r.station === "9447130" && r.asked("busy") === 0 && r.asked("meteo") === 0,
+  },
+  "NOAA has no data for the nearest station: Open-Meteo backup": {
+    values: { station: "", location: at("La Push", 47.913, -124.637), units: "feet", clock: "12h" },
     noaa: "empty",
     meteo: "ok",
-    expect: (r) => r.text.some((t) => /^~\d\d:\d\d$/.test(t)) && r.text.some((t) => /^-?\d\.\dm$/.test(t)) && r.asked("meteo") === 1,
-  },
-  "no station, Open-Meteo only": {
-    values: { station: "", location: { mode: "fixed", name: "X", lat: -33.85, lon: 151.23 }, units: "feet", clock: "12h" },
-    meteo: "ok",
-    expect: (r) => r.text.some((t) => t.startsWith("~")) && r.asked("noaa") === 0,
+    expect: (r) => r.asked("noaa") === 1 && r.asked("meteo") === 1,
+    later: (r) => r.text.some((t) => t.startsWith("~")),
   },
   "Open-Meteo has no sea here": {
-    values: { station: "", location: { mode: "fixed", name: "X", lat: 47.6, lon: -122.33 } },
+    values: { station: "", location: at("Lyon", 45.76, 4.84) },
     meteo: "nulls",
-    expect: (r) => r.has("No tide data") && r.has("at this place"),
+    later: (r) => r.has("No tide data") && r.has("at this place"),
   },
-  "unknown station, no backup": {
-    values: { station: "1234567", location: { mode: "auto", name: "Auto" } },
+  "unknown station": {
+    values: { station: "1234567", location: AUTO },
     noaa: "empty",
     expect: (r) => r.has("No tide data") && r.has("Stn 1234567") && r.asked("meteo") === 0,
   },
-  "nothing set": {
-    values: { station: "" },
-    expect: (r) => r.has("Set station") && r.asked("noaa") + r.asked("meteo") === 0,
-  },
   "offline, nothing cached": {
-    values: { station: "9447130" },
+    values: { station: "9447130", location: AUTO },
     noaa: "down",
     expect: (r) => r.has("No signal") && r.draws > 2,
   },
-  "offline, cached table": {
-    values: { station: "9447130", units: "feet", clock: "12h" },
+  "offline, station set, cached table": {
+    values: { station: "9447130", location: AUTO, units: "feet", clock: "12h" },
     noaa: "down",
-    cache: true,
+    cache: "9447130||ft",
     expect: (r) => r.has("3:16p") && r.has("6.8ft"),
   },
-  "settings unreadable": {
-    values: null,
+  "offline on Auto: remembered place and cached table": {
+    values: { station: "", location: AUTO, units: "feet", clock: "12h" },
+    noaa: "down",
+    cache: "9448794|48.5000,-122.6000|ft",
+    where: { lat: 48.5, lon: -122.6, name: "Anacortes", at: T0 - 30 * HOUR },
+    source: "9448794|48.5000,-122.6000|ft",
+    expect: (r) => r.has("3:16p") && r.has("6.8ft") && r.asked("busy") === 1,
+  },
+  "screen held by a call at launch: draws once it is free": {
+    values: { station: "9447130", location: AUTO, units: "feet", clock: "12h" },
     noaa: "ok",
-    expect: (r) => r.has("3:16p"),
+    heldFor: 5000,
+    later: (r) => r.has("3:16p") && r.has("6.8ft"),
   },
   "OK flips to countdowns, a stuck draw catches up": {
-    values: { station: "9447130" },
+    values: { station: "9447130", location: AUTO },
     noaa: "ok",
     press: true,
     slowDraw: 1500,
@@ -121,10 +163,13 @@ async function run(sc, main) {
 
   const store = {};
   if (sc.cache) {
-    store.tides = JSON.stringify({ k: "9447130||ft", a: 0, e: NOAA.predictions.map((p) => [Date.parse(p.t.replace(" ", "T") + "Z") / 60000, Math.round(p.v * 100), p.type === "H" ? 1 : 0]) });
+    store.tides = JSON.stringify({ k: sc.cache, a: 0, e: NOAA.predictions.map((p) => [Date.parse(p.t.replace(" ", "T") + "Z") / 60000, Math.round(p.v * 100), p.type === "H" ? 1 : 0]) });
   }
   const screen = new Map();
-  const asked = { noaa: 0, meteo: 0 };
+  if (sc.where) store.where = JSON.stringify(sc.where);
+  if (sc.source) store.source = sc.source;
+  const asked = { noaa: 0, meteo: 0, busy: 0 };
+  let station = "";
   let draws = 0, handler = null;
 
   globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
@@ -141,6 +186,7 @@ async function run(sc, main) {
     const body = typeof input === "string" ? init?.body : await input.clone().text();
     if (url.includes("noaa.gov")) {
       asked.noaa++;
+      station = new URL(url).searchParams.get("station");
       if (sc.noaa === "down") throw new TypeError("network down");
       return sc.noaa === "ok" ? json(NOAA) : json({ error: { message: "No Predictions data was found." } }, 400);
     }
@@ -149,15 +195,24 @@ async function run(sc, main) {
       if (!sc.meteo) throw new TypeError("network down");
       return json(METEO);
     }
+    if (url.includes("apps-api.busy.app")) {
+      asked.busy++;
+      if (!init?.dispatcher?.connect?.useDeviceKey) return json({ error: { message: "unsigned" } }, 403);
+      return sc.busy ? json({ location: { ...sc.busy, source: "geoip" }, current: {}, hourly: [], daily: [] }) : json({ error: { message: "forbidden" } }, 403);
+    }
     if (url.includes("/api/version")) return json({ api_semver: "29.1.0" });
-    if (url.includes("/api/apps/settings")) return sc.values ? json({ version: 2, values: sc.values }) : json({ error: "x" }, 500);
+    if (url.includes("/api/apps/settings")) return sc.values ? json({ version: 3, values: sc.values }) : json({ error: "x" }, 500);
     if (url.includes("/api/display/draw")) {
+      const held = sc.heldFor && realNow() - began < sc.heldFor;
       if (method === "DELETE") {
+        // As the firmware does: clearing an app that has nothing on screen is an error.
+        if (screen.size === 0) return json({ error: "this application_name is currently not displaying anything" }, 400);
         const ids = new URL(url).searchParams.getAll("element_ids");
         if (ids.length === 0) screen.clear();
         for (const id of ids.flatMap((s) => s.split(","))) screen.delete(id);
         return json({ result: "OK" });
       }
+      if (held) return json({ error: "Not drawn due to low priority" }, 409);
       draws++;
       if (sc.slowDraw && draws % 3 === 0) await new Promise((r) => setTimeout(r, sc.slowDraw));
       for (const e of JSON.parse(body).elements) screen.set(e.id, e);
@@ -173,10 +228,24 @@ async function run(sc, main) {
   await sleep(3300);
   if (sc.press) { handler({ key: "ok", action: "short" }); await sleep(2600); }
 
-  const text = [...screen.values()].filter((e) => e.type === "text").map((e) => e.text);
-  const result = { text, draws, cached: "tides" in store, has: (t) => text.includes(t), asked: (k) => asked[k] };
-  const ok = screen.has("wave") && screen.has("deep") && !!sc.expect(result);
-  if (!ok) console.log("drew:", JSON.stringify(text), "asked:", JSON.stringify(asked));
+  const read = () => {
+    const text = [...screen.values()].filter((e) => e.type === "text").map((e) => e.text);
+    return { text, draws, station, cached: "tides" in store, has: (t) => text.includes(t), asked: (k) => asked[k] };
+  };
+  const passes = (predicate) => {
+    const result = read();
+    const good = screen.has("wave") && screen.has("deep") && !!predicate(result);
+    if (!good) console.log("drew:", JSON.stringify(result.text), "asked:", JSON.stringify(asked), "station:", station);
+    return good;
+  };
+
+  let ok = !sc.expect || passes(sc.expect);
+  if (sc.heldFor && screen.size !== 0) ok = false;
+  if (ok && sc.later) {
+    // Past the notice that names a newly chosen source.
+    await sleep(6500);
+    ok = passes(sc.later);
+  }
 
   handler?.({ key: "back", action: "short" });
   await sleep(300);
