@@ -56,6 +56,10 @@ Change them on the BUSY Bar or in its web interface; the app picks a change up w
 
 `catalog/manifest.yml` is the file for the [Apps Catalog](https://github.com/busy-app/busy-apps-catalog) pull request; `PUBLISHING.md` lists the steps.
 
+## Support
+
+Enjoy this app? Support its development by donating to: https://ko-fi.com/matteralpha
+
 ## License
 
 [MIT](./LICENSE)
