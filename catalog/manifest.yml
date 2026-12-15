@@ -18,6 +18,10 @@ description: |
   Tides come from NOAA station predictions for the United States and its territories. Anywhere else, clear the station ID and pick a backup location: the app then shows approximate tides from the Open-Meteo marine model, marked with "~". Those times can be most of an hour out, and sheltered waters may have no data.
 
   Settings: NOAA station ID, backup location, feet or meters, and a 12- or 24-hour clock. The app sends only the station ID to NOAA and the backup location's coordinates to Open-Meteo. Not for navigation.
+controls:
+  encoder: Turn to switch between tide times with heights, and countdowns to each tide.
+  ok: Press to switch between tide times with heights, and countdowns to each tide.
+  back: Press to quit.
 changelog: First release.
 screenshots:
   - screenshots/front-1.png
